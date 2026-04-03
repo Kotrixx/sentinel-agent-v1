@@ -86,17 +86,21 @@ nano .env   # DISCORD_TOKEN, DISCORD_CHANNEL_ALERTS, GEMINI_*, USE_MOCK, etc.
 | Confirmar rutas del demo Telegram y Superdapp | Documentar cómo invocan hoy el `index.js` |
 | Probar que Sentinel arranca solo Discord | `node index.js` con `DISCORD_TOKEN` |
 
-### Fase 1 — API gateway mínima (`gateway-api`)
+### Fase 1 — API gateway mínima (`gateway-api`) — **implementado en este repo**
 
-Crear servicio HTTP (Node/Fastify o Express) en repo aparte o carpeta `gateway/` dentro de un monorepo futuro:
+Código: `src/gateway/server.js`, `src/gateway/handleTurn.js`, cliente `src/gateway-client.js`.
 
 | Endpoint | Comportamiento |
 |----------|----------------|
-| `POST /turn` | Body: `channel`, `user_canonical`, `text`, `metadata`. Llama al agente **interfaz** en OpenFang; si la respuesta indica escalado, llama al **orquestador** y devuelve texto unificado. |
-| `POST /notify` | Mensaje proactivo hacia un canal (usado por cron/workflows); el gateway traduce a Telegram/Discord/Superdapp según `channel`. |
-| `GET /health` | Liveness para systemd/k8s |
+| `POST /turn` | Body JSON: `channel`, `user_canonical`, `text`, `metadata` (opcional). Si `OPENFANG_TURN_URL` está definido, reenvía el cuerpo a ese URL y espera `{ reply \| text \| message, escalated? }`. Si no, usa `ask()` local (mock/Gemini). |
+| `POST /notify` | Stub: responde 200; falta cablear a Telegram/Discord/Superdapp. |
+| `GET /health` | Liveness |
 
-Autenticación: header `Authorization: Bearer <INTERNAL_SECRET>` entre conectores y gateway.
+Autenticación: `Authorization: Bearer <GATEWAY_INTERNAL_SECRET>` (obligatorio salvo que solo pruebes `/health` sin auth en el mismo proceso — **no** expongas sin secret).
+
+**Arranque:** `npm install` (añade `express`) y `npm run gateway`. Discord: en `.env` define `GATEWAY_URL` + `GATEWAY_INTERNAL_SECRET` para que el bot use el gateway; sin `GATEWAY_URL`, sigue usando `ask()` en proceso como antes.
+
+**Dónde vive el orquestador:** el “CEO” y los agentes de dominio se configuran **en OpenFang** (manifests, workflows, task board, tools). Este repo solo hace de **HTTP bridge**: `src/gateway/orchestrateOpenFang.js` admite (1) `OPENFANG_TURN_URL` = una sola llamada, o (2) `OPENFANG_FRONT_TURN_URL` + `OPENFANG_ORCH_TURN_URL` = dos llamadas si el interfaz devuelve `escalate` / `needs_orchestrator`. Tú debes exponer esos endpoints desde OpenFang (API propia, reverse proxy al gateway de OpenFang, etc.) según su versión.
 
 ### Fase 2 — Cablear conectores demo al gateway
 

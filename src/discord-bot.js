@@ -6,7 +6,23 @@
 
 import { Client, GatewayIntentBits, EmbedBuilder } from 'discord.js';
 import { ask } from './ai.js';
+import { turnViaGateway } from './gateway-client.js';
 import { Instinct } from './instinct.js';
+
+async function getAssistantReply(userId, userText) {
+    if (process.env.GATEWAY_URL?.trim()) {
+        const out = await turnViaGateway({
+            channel: 'discord',
+            userCanonical: userId,
+            text: userText,
+        });
+        if (out.escalated) {
+            console.log('⬆️  Respuesta tras escalado (OpenFang vía gateway)');
+        }
+        return out.reply;
+    }
+    return ask(userId, userText);
+}
 
 // ── Mensajes de estado (genéricos — no revelan estado interno) ──────────────
 
@@ -42,9 +58,14 @@ export function startDiscordBot(token) {
     // ── Bot listo ─────────────────────────────────────────────────────────────
 
     client.once('clientReady', async () => {
+        const iaMode = process.env.GATEWAY_URL?.trim()
+            ? 'Discord → gateway HTTP'
+            : process.env.USE_MOCK === 'false'
+                ? 'Gemini local'
+                : 'MOCK (sin API)';
         console.log(`\n✅ Sentinel online como: ${client.user.tag}`);
         console.log(`📡 Servidores conectados: ${client.guilds.cache.size}`);
-        console.log(`🔧 Modo: MOCK (sin API real)\n`);
+        console.log(`🔧 Modo IA: ${iaMode}\n`);
 
         // Presencia del bot
         client.user.setPresence({
@@ -96,8 +117,7 @@ export function startDiscordBot(token) {
         }
 
         try {
-            //const response = await askMockSentinel(userText);
-            const response = await ask(message.author.id, userText);
+            const response = await getAssistantReply(message.author.id, userText);
 
             // Discord tiene límite de 2000 caracteres
             if (response.length > 2000) {
